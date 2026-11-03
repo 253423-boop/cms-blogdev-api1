@@ -1,0 +1,39 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# Node dependencies and generated output
+node_modules/
+
+# Local runtime data and temporary artifacts
+var/
+artifacts/
+tmp/
+temp/
+*.tmp
+*.log
+logs/
+
+# Local databases and exports
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz
