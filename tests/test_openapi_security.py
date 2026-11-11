@@ -26,4 +26,4 @@ def test_openapi_documents_existing_cookie_bearer_and_browser_requirements() -> 
     assert parameters["Origin"]["in"] == "header"
     assert internal["security"] == [{"API2ServiceBearer": []}]
     assert "security" not in health
-    assert sum(len(item) for item in schema["paths"].values()) == 32
+    assert sum(len(item) for item in schema["paths"].values()) == 33

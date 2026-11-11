@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -137,3 +137,26 @@ class RevisionSitioAfectadaResponse(_Schema):
 class PlantillaMutationResponse(_Schema):
     plantilla: PlantillaResponse
     revisiones_sitio_afectadas: list[RevisionSitioAfectadaResponse]
+
+
+class SincronizarMetricasRequest(_Schema):
+    source: Literal["ga4", "search_console", "all"] = "all"
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "SincronizarMetricasRequest":
+        if (self.start_date is None) != (self.end_date is None):
+            raise ValueError("Debe indicar ambos extremos de fecha o ninguno.")
+        if self.start_date is not None and self.end_date is not None:
+            if self.end_date < self.start_date:
+                raise ValueError("end_date debe ser posterior o igual a start_date.")
+        return self
+
+
+class SincronizarMetricasResponse(_Schema):
+    site_id: str
+    start_date: date
+    end_date: date
+    total_records: int
+    details: list[dict[str, Any]]

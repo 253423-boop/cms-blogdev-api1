@@ -1,4 +1,6 @@
-# Local configuration and credentials
+# Local documentation and reports
+INFORME_*.md
+
 .env
 .env.*
 !.env.example
@@ -7,6 +9,10 @@
 *.p12
 *.pfx
 *.kdbx
+*credentials*.json
+*service-account*.json
+*service_account*.json
+*secret*.json
 
 # Python environments and caches
 .venv/

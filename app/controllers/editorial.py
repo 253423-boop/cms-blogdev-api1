@@ -21,6 +21,8 @@ from app.schemas.editorial import (
     PublicacionResponse,
     PublicacionUpdateRequest,
     RevisionEsperadaRequest,
+    SincronizarMetricasRequest,
+    SincronizarMetricasResponse,
     SitioListResponse,
     SitioResponse,
 )
@@ -42,13 +44,14 @@ from app.services.publicaciones import (
     render_publication_preview,
     update_publication,
 )
-from app.services.sitios import get_site, list_sites
+from app.services.sitios import get_site, list_sites, synchronize_site_metrics
 from app.core.config import get_settings
 from app.integrations.api3_metricas import (
     API3MetricsError,
     fetch_publication_metrics,
     fetch_site_metrics,
 )
+from app.integrations.api3_sync import API3SyncError
 
 
 router = APIRouter(tags=["Editorial"])
@@ -119,6 +122,46 @@ def get_publication_metrics_endpoint(
     except API3MetricsError as error:
         raise HTTPException(status_code=error.status_code, detail={"codigo": "METRICAS_NO_DISPONIBLES", "mensaje": "Las metricas no estan disponibles."}) from error
     return _metric_response(sitio_id, inicio, fin, metrics, publicacion_id)
+
+
+@router.post(
+    "/sitios/{sitio_id}/metricas/sincronizar",
+    response_model=SincronizarMetricasResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=_MutationDependencies,
+    responses={
+        400: {},
+        401: {},
+        403: {},
+        404: {},
+        409: {},
+        422: {},
+        502: {},
+        503: {},
+    },
+)
+async def sync_metrics_endpoint(
+    sitio_id: UUID,
+    database: DatabaseSession,
+    _: object = Depends(require_csrf),
+    payload: SincronizarMetricasRequest | None = None,
+) -> SincronizarMetricasResponse:
+    req = payload or SincronizarMetricasRequest()
+    try:
+        result = await synchronize_site_metrics(
+            session=database,
+            sitio_id=sitio_id,
+            settings=get_settings(),
+            source=req.source,
+            start_date=req.start_date,
+            end_date=req.end_date,
+        )
+    except API3SyncError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail={"codigo": error.codigo, "mensaje": error.mensaje},
+        ) from error
+    return SincronizarMetricasResponse.model_validate(result)
 
 
 def _metric_period(
