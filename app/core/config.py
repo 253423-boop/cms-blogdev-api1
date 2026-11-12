@@ -47,12 +47,20 @@ class Settings(BaseSettings):
     outbox_max_attempts: int = Field(default=8, ge=1, le=100)
     outbox_retry_base_seconds: int = Field(default=2, ge=1, le=3600)
     outbox_retry_max_seconds: int = Field(default=900, ge=1, le=86400)
+    run_outbox_worker: bool = True
 
-    @field_validator("database_url", mode="before")
+    @field_validator("database_url", "test_database_url", mode="before")
     @classmethod
     def empty_database_url_is_unconfigured(cls, value: object) -> object:
-        if isinstance(value, str) and not value.strip():
-            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return None
+            if stripped.startswith("postgres://"):
+                return "postgresql+psycopg://" + stripped[len("postgres://"):]
+            if stripped.startswith("postgresql://") and not stripped.startswith("postgresql+"):
+                return "postgresql+psycopg://" + stripped[len("postgresql://"):]
+            return stripped
         return value
 
     @field_validator("api2_service_token", mode="before")
@@ -98,6 +106,12 @@ class Settings(BaseSettings):
             raise ValueError("API2_SERVICE_TOKEN debe estar configurado en produccion.")
         if self.cookie_samesite not in {"lax", "strict", "none"}:
             raise ValueError("COOKIE_SAMESITE debe ser lax, strict o none.")
+        if self.cookie_samesite == "none" and not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE debe ser true cuando COOKIE_SAMESITE es 'none'.")
+        if self.app_environment.casefold() == "production":
+            for origin in self.allowed_origin_values:
+                if urlsplit(origin).scheme != "https":
+                    raise ValueError("Los origenes permitidos en produccion deben usar HTTPS.")
         if self.preview_origin is not None and self.preview_origin in self.allowed_origin_values:
             raise ValueError("PREVIEW_ORIGIN debe ser distinto de los origenes administrativos.")
         if self.app_environment.casefold() == "production" and self.preview_origin is not None:

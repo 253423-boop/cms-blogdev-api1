@@ -9,9 +9,9 @@ from sqlalchemy.exc import DisconnectionError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.database import DatabaseConnectionError, check_database_connection, get_session_factory
+from app.core.database import DatabaseConfigurationError, DatabaseConnectionError, check_database_connection, get_session_factory
 from app.models import EntregaPendiente
-from app.integrations.api2_dispatch import API2DispatchClient
+from app.integrations.api2_dispatch import API2DispatchClient, API2DispatchConfigurationError
 from app.services.outbox import (
     OutboxClaim,
     OutboxClaimLostError,
@@ -197,7 +197,7 @@ def process_batch(*, session_factory: sessionmaker[Session], dispatcher: object,
     return len(claims)
 
 
-def run_worker(*, once: bool, stop_event: Event | None = None, settings: Settings | None = None) -> None:
+def run_worker(*, once: bool = False, stop_event: Event | None = None, settings: Settings | None = None) -> None:
     settings = settings or get_settings()
     worker_id = uuid4()
     stop_event = stop_event or Event()
@@ -213,7 +213,7 @@ def run_worker(*, once: bool, stop_event: Event | None = None, settings: Setting
                 if dispatcher is None:
                     dispatcher = API2DispatchClient(settings=settings)
                 process_batch(session_factory=get_session_factory(), dispatcher=dispatcher, settings=settings, worker_id=worker_id)
-            except (DatabaseConnectionError, DisconnectionError, OperationalError) as error:
+            except (DatabaseConfigurationError, DatabaseConnectionError, DisconnectionError, OperationalError, API2DispatchConfigurationError) as error:
                 database_ready = False
                 logger.warning(
                     "event=outbox_database_unavailable worker_id=%s error_type=%s",
@@ -221,6 +221,8 @@ def run_worker(*, once: bool, stop_event: Event | None = None, settings: Setting
                     type(error).__name__,
                 )
                 if once:
+                    if isinstance(error, API2DispatchConfigurationError):
+                        raise
                     raise DatabaseConnectionError("El worker no pudo acceder a PostgreSQL.") from None
                 stop_event.wait(settings.outbox_poll_interval_seconds)
                 continue

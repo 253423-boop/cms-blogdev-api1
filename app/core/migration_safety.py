@@ -5,11 +5,12 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, make_url
 
 
-MigrationEnvironment = Literal["development", "test"]
+MigrationEnvironment = Literal["development", "test", "production"]
 
 _EXPECTED_DATABASES: dict[MigrationEnvironment, str] = {
     "development": "cms_blogdev",
     "test": "cms_blogdev_test",
+    "production": "cms_blogdev",
 }
 
 
@@ -33,28 +34,38 @@ def resolve_migration_target(
     """Resolve Alembic's target without falling back between environments."""
     normalized_environment = environment.strip().casefold() if isinstance(environment, str) else ""
     if normalized_environment not in _EXPECTED_DATABASES:
-        raise MigrationTargetError("ALEMBIC_TARGET must be exactly 'development' or 'test'.")
+        raise MigrationTargetError("ALEMBIC_TARGET must be 'development', 'test', or 'production'.")
 
     target_environment: MigrationEnvironment = normalized_environment  # type: ignore[assignment]
-    selected_url = database_url if target_environment == "development" else test_database_url
-    selected_variable = "DATABASE_URL" if target_environment == "development" else "TEST_DATABASE_URL"
+    selected_url = database_url if target_environment in ("development", "production") else test_database_url
+    selected_variable = "DATABASE_URL" if target_environment in ("development", "production") else "TEST_DATABASE_URL"
     if not isinstance(selected_url, str) or not selected_url.strip():
         raise MigrationTargetError(f"{selected_variable} must be configured for ALEMBIC_TARGET={target_environment}.")
 
+    normalized_url = selected_url.strip()
+    if normalized_url.startswith("postgres://"):
+        normalized_url = "postgresql+psycopg://" + normalized_url[len("postgres://"):]
+    elif normalized_url.startswith("postgresql://") and not normalized_url.startswith("postgresql+"):
+        normalized_url = "postgresql+psycopg://" + normalized_url[len("postgresql://"):]
+
     try:
-        parsed_url = make_url(selected_url)
+        parsed_url = make_url(normalized_url)
     except Exception as error:
         raise MigrationTargetError(f"{selected_variable} must be a valid PostgreSQL URL.") from error
 
-    expected_database = _EXPECTED_DATABASES[target_environment]
-    if parsed_url.get_backend_name() != "postgresql" or parsed_url.database != expected_database:
+    expected_databases = (
+        {"cms_blogdev", "neondb"} if target_environment == "production" else {_EXPECTED_DATABASES[target_environment]}
+    )
+    if parsed_url.get_backend_name() != "postgresql" or parsed_url.database not in expected_databases:
         raise MigrationTargetError(
-            f"ALEMBIC_TARGET={target_environment} must target database '{expected_database}'."
+            f"ALEMBIC_TARGET={target_environment} must target database '{_EXPECTED_DATABASES[target_environment]}'."
         )
+
+    expected_database = parsed_url.database or _EXPECTED_DATABASES[target_environment]
 
     return MigrationTarget(
         environment=target_environment,
-        database_url=selected_url,
+        database_url=normalized_url,
         database_name=expected_database,
     )
 

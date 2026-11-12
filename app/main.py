@@ -1,9 +1,13 @@
+from contextlib import asynccontextmanager
+import logging
+import threading
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.routing import Host
-from urllib.parse import urlsplit
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.controllers.auth import router as auth_router
@@ -16,6 +20,7 @@ from app.core.logging import configure_logging
 from app.core.security import CSRF_HEADER_NAME, set_session_cookie
 from app.schemas.health import HealthResponse
 from app.schemas.errors import RestErrorResponse
+from app.workers.outbox import run_worker
 from app.services.errors import (
     AuthenticationError,
     ConflictError,
@@ -64,6 +69,41 @@ def _validation_fields(error: RequestValidationError) -> dict[str, str]:
     return fields
 
 
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    settings = get_settings()
+    stop_event = threading.Event()
+    worker_thread: threading.Thread | None = None
+
+    if getattr(settings, "run_outbox_worker", True):
+        existing_thread = getattr(application.state, "outbox_worker_thread", None)
+        if existing_thread is None or not existing_thread.is_alive():
+            worker_thread = threading.Thread(
+                target=run_worker,
+                kwargs={"once": False, "stop_event": stop_event, "settings": settings},
+                name="outbox-worker",
+                daemon=True,
+            )
+            worker_thread.start()
+            application.state.outbox_worker_thread = worker_thread
+            application.state.outbox_stop_event = stop_event
+            logger.info("event=outbox_worker_lifespan_started thread=%s", worker_thread.name)
+
+    try:
+        yield
+    finally:
+        active_stop_event = getattr(application.state, "outbox_stop_event", stop_event)
+        active_thread = getattr(application.state, "outbox_worker_thread", worker_thread)
+        if active_stop_event is not None:
+            active_stop_event.set()
+        if active_thread is not None and active_thread.is_alive():
+            active_thread.join(timeout=5.0)
+            logger.info("event=outbox_worker_lifespan_stopped thread=%s", active_thread.name)
+
+
 def create_app() -> FastAPI:
     """Create the web application without opening external connections."""
     settings = get_settings()
@@ -73,6 +113,7 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         description="API 1 de gestion de contenidos del CMS BlogDev.",
+        lifespan=lifespan,
         responses={
             422: {
                 "model": RestErrorResponse,
@@ -86,8 +127,8 @@ def create_app() -> FastAPI:
             CORSMiddleware,
             allow_origins=list(settings.allowed_origin_values),
             allow_credentials=True,
-            allow_methods=["GET", "POST", "PATCH", "DELETE"],
-            allow_headers=["Content-Type", CSRF_HEADER_NAME, "Idempotency-Key"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", CSRF_HEADER_NAME, "Idempotency-Key", "Authorization", "Accept"],
             expose_headers=[CSRF_HEADER_NAME],
         )
 

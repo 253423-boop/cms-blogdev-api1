@@ -20,6 +20,7 @@ os.environ["DATABASE_URL"] = initial_settings.test_database_url
 os.environ["APP_ENVIRONMENT"] = "development"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["ALLOWED_ORIGINS"] = "https://admin.test"
+os.environ.setdefault("RUN_OUTBOX_WORKER", "false")
 get_settings.cache_clear()
 get_engine.cache_clear()
 get_session_factory.cache_clear()

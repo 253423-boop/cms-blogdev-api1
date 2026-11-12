@@ -8,6 +8,8 @@ from app.core.migration_safety import MigrationTarget, MigrationTargetError, res
 
 DEVELOPMENT_URL = "postgresql+psycopg://user:password@localhost:5432/cms_blogdev"
 TEST_URL = "postgresql+psycopg://user:password@localhost:5432/cms_blogdev_test"
+NEON_URL = "postgresql://user:password@ep-cool-project.us-east-2.aws.neon.tech/neondb?sslmode=require"
+RENDER_URL = "postgres://user:password@dpg-server:5432/cms_blogdev"
 
 
 class _ScalarResult:
@@ -84,6 +86,61 @@ def test_test_target_never_falls_back_to_development_url() -> None:
             environment="test",
             database_url=DEVELOPMENT_URL,
             test_database_url=None,
+        )
+
+
+def test_production_target_accepts_cms_blogdev() -> None:
+    target = resolve_migration_target(
+        environment="production",
+        database_url=DEVELOPMENT_URL,
+        test_database_url=TEST_URL,
+    )
+
+    assert target.environment == "production"
+    assert target.database_name == "cms_blogdev"
+    assert target.database_url == DEVELOPMENT_URL
+
+
+def test_production_target_accepts_neondb_and_normalizes_scheme() -> None:
+    target = resolve_migration_target(
+        environment="production",
+        database_url=NEON_URL,
+        test_database_url=TEST_URL,
+    )
+
+    assert target.environment == "production"
+    assert target.database_name == "neondb"
+    assert target.database_url.startswith("postgresql+psycopg://")
+
+
+def test_production_target_normalizes_postgres_scheme() -> None:
+    target = resolve_migration_target(
+        environment="production",
+        database_url=RENDER_URL,
+        test_database_url=TEST_URL,
+    )
+
+    assert target.environment == "production"
+    assert target.database_name == "cms_blogdev"
+    assert target.database_url.startswith("postgresql+psycopg://")
+
+
+def test_production_target_rejects_test_database() -> None:
+    with pytest.raises(MigrationTargetError, match="cms_blogdev"):
+        resolve_migration_target(
+            environment="production",
+            database_url=TEST_URL,
+            test_database_url=TEST_URL,
+        )
+
+
+@pytest.mark.parametrize("database_url", [None, "", "   "])
+def test_production_target_rejects_missing_or_empty_database_url(database_url: str | None) -> None:
+    with pytest.raises(MigrationTargetError, match="DATABASE_URL"):
+        resolve_migration_target(
+            environment="production",
+            database_url=database_url,
+            test_database_url=TEST_URL,
         )
 
 

@@ -87,3 +87,31 @@ def test_outbound_client_uses_only_outbound_bearer_token() -> None:
 
     assert captured[0].headers["authorization"] == f"Bearer {OUTBOUND_TOKEN}"
     assert INBOUND_TOKEN not in captured[0].headers["authorization"]
+
+
+def test_cookie_samesite_none_requires_cookie_secure() -> None:
+    with pytest.raises(ValidationError, match="COOKIE_SECURE debe ser true cuando COOKIE_SAMESITE es 'none'"):
+        Settings(cookie_samesite="none", cookie_secure=False)
+
+    valid = Settings(cookie_samesite="none", cookie_secure=True)
+    assert valid.cookie_samesite == "none"
+    assert valid.cookie_secure is True
+
+
+def test_production_rejects_non_https_allowed_origins() -> None:
+    with pytest.raises(ValidationError, match="Los origenes permitidos en produccion deben usar HTTPS"):
+        production_settings(allowed_origins="http://cms-blogdev-admin.vercel.app")
+
+    valid = production_settings(allowed_origins="https://cms-blogdev-admin.vercel.app, https://custom-domain.com")
+    assert valid.allowed_origin_values == ("https://cms-blogdev-admin.vercel.app", "https://custom-domain.com")
+
+
+def test_database_url_normalization_for_neon_and_render() -> None:
+    settings_neon = Settings(database_url="postgresql://user:pass@ep-cool.neon.tech/cms_blogdev?sslmode=require")
+    assert settings_neon.database_url is not None
+    assert settings_neon.database_url.startswith("postgresql+psycopg://")
+
+    settings_render = Settings(database_url="postgres://user:pass@dpg-server:5432/cms_blogdev")
+    assert settings_render.database_url is not None
+    assert settings_render.database_url.startswith("postgresql+psycopg://")
+

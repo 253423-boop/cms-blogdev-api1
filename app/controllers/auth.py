@@ -78,6 +78,7 @@ def logout_endpoint(
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
+        httponly=True,
         secure=settings.cookie_secure,
         samesite=settings.cookie_samesite,
     )
