@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 import rfc8785
 from sqlalchemy.orm import Session
 
-from app.models import EntregaPendiente, OrdenDespliegue, SolicitudConstruccion
+from app.models import EntregaPendiente, OrdenDespliegue, Sitio, SolicitudConstruccion
 from app.repository import despliegues as deployment_repository
 from app.services.errors import (
     ConflictError,
