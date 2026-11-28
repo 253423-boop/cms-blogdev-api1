@@ -80,6 +80,7 @@ def create_draft(
     titulo: str | None = None,
     slug: str | None = None,
     contenido: str | None = None,
+    imagen_portada: str | None = None,
     categoria_id: UUID | None = None,
 ) -> Publicacion:
     require_editorial_enabled(session, sitio_id)
@@ -91,6 +92,7 @@ def create_draft(
         titulo=titulo,
         slug=cleaned_slug,
         contenido=contenido,
+        imagen_portada=imagen_portada,
         categoria_id=categoria_id,
         plantilla_id=_get_standard_template(session).plantilla_id,
     )
@@ -132,6 +134,11 @@ def render_publication_preview(session: Session, publicacion_id: UUID) -> str:
         if publication.estado == "ARCHIVADA"
         else ""
     )
+    portada_html = (
+        f'<div class="portada-wrapper"><img src="{escape(publication.imagen_portada)}" alt="{escape(title)}" style="max-width: 100%; border-radius: 12px; margin-bottom: 1.5rem;" /></div>'
+        if publication.imagen_portada
+        else ""
+    )
     color = escape(str(theme["color_principal"]))
     width = escape(str(theme["ancho_contenido_px"]))
     return f"""<!doctype html>
@@ -151,6 +158,7 @@ h1 {{ color: {color}; }}
 <body>
 <main>
 {archived_notice}
+{portada_html}
 <h1>{escape(title)}</h1>
 <article>{content}</article>
 </main>
@@ -184,6 +192,7 @@ def update_draft(
     titulo: str | None | object = UNSET,
     slug: str | None | object = UNSET,
     contenido: str | None | object = UNSET,
+    imagen_portada: str | None | object = UNSET,
     categoria_id: UUID | None | object = UNSET,
 ) -> Publicacion:
     draft = get_draft(session, publicacion_id)
@@ -196,6 +205,7 @@ def update_draft(
     next_title = draft.titulo if titulo is UNSET else titulo
     next_slug = draft.slug if slug is UNSET else _validate_slug(slug)
     next_content = draft.contenido if contenido is UNSET else contenido
+    next_cover = draft.imagen_portada if imagen_portada is UNSET else imagen_portada
     next_category_id = draft.categoria_id if categoria_id is UNSET else categoria_id
     _validate_category(session, draft.sitio_id, next_category_id)
 
@@ -203,6 +213,7 @@ def update_draft(
         next_title != draft.titulo
         or next_slug != draft.slug
         or next_content != draft.contenido
+        or next_cover != draft.imagen_portada
         or next_category_id != draft.categoria_id
     )
     if not changed:
@@ -212,6 +223,7 @@ def update_draft(
     draft.titulo = next_title
     draft.slug = next_slug
     draft.contenido = next_content
+    draft.imagen_portada = next_cover
     draft.categoria_id = next_category_id
     draft.revision_publicacion += 1
     editorial.flush(session)
@@ -272,6 +284,7 @@ def update_published(
     titulo: str | object = UNSET,
     slug: str | object = UNSET,
     contenido: str | object = UNSET,
+    imagen_portada: str | None | object = UNSET,
     categoria_id: UUID | None | object = UNSET,
 ) -> tuple[Publicacion, int]:
     """Update public content while preserving a published slug and snapshot history."""
@@ -292,10 +305,12 @@ def update_published(
 
         next_title = publication.titulo if titulo is UNSET else titulo
         next_content = publication.contenido if contenido is UNSET else contenido
+        next_cover = publication.imagen_portada if imagen_portada is UNSET else imagen_portada
         next_category_id = publication.categoria_id if categoria_id is UNSET else categoria_id
         changed = (
             next_title != publication.titulo
             or next_content != publication.contenido
+            or next_cover != publication.imagen_portada
             or next_category_id != publication.categoria_id
         )
         if not changed:
@@ -303,6 +318,7 @@ def update_published(
 
         publication.titulo = next_title
         publication.contenido = next_content
+        publication.imagen_portada = next_cover
         publication.categoria_id = next_category_id
         title, _, content = _validate_publication_for_public(session, publication)
         publication.titulo = title
@@ -344,6 +360,7 @@ def update_publication(
     titulo: str | None | object = UNSET,
     slug: str | None | object = UNSET,
     contenido: str | None | object = UNSET,
+    imagen_portada: str | None | object = UNSET,
     categoria_id: UUID | None | object = UNSET,
 ) -> tuple[Publicacion, int]:
     """Apply the update semantics corresponding to the publication's state."""
@@ -356,6 +373,7 @@ def update_publication(
             titulo=titulo,
             slug=slug,
             contenido=contenido,
+            imagen_portada=imagen_portada,
             categoria_id=categoria_id,
         )
         return updated, _get_site(session, updated.sitio_id).revision_actual
@@ -367,6 +385,7 @@ def update_publication(
             titulo=titulo,
             slug=slug,
             contenido=contenido,
+            imagen_portada=imagen_portada,
             categoria_id=categoria_id,
         )
     raise InvalidStateError("Una publicacion archivada no se puede modificar.")

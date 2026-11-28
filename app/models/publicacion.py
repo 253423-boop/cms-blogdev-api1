@@ -52,6 +52,7 @@ class Publicacion(CreatedUpdatedMixin, Base):
     revision_publicacion: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")
     )
+    imagen_portada: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     sitio: Mapped["Sitio"] = relationship(back_populates="publicaciones")
     categoria: Mapped["Categoria | None"] = relationship(

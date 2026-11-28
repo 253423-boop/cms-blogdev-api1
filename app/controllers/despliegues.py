@@ -90,6 +90,32 @@ def deployment_result_endpoint(orden_id: UUID, payload: ResultadoDespliegueReque
         destino_activado=str(payload.destino_activado) if payload.destino_activado is not None else None,
     )
     complete_callback_delivery(database, tipo="DESPLEGAR", referencia_id=orden_id)
+    if order.estado == "DESPLEGADA":
+        registrar_actividad(
+            database,
+            tipo_accion="DESPLIEGUE_COMPLETADO",
+            modulo="DESPLIEGUE",
+            usuario_id=None,
+            usuario_email="sistema",
+            sitio_id=order.sitio_id,
+            recurso_id=order.orden_id,
+            recurso_nombre=f"Despliegue rev. {order.revision_sitio}",
+            metadatos={"revision_sitio": order.revision_sitio, "estado": "DESPLEGADA"},
+            estado_resultado="EXITO",
+        )
+    elif order.estado == "FALLIDO":
+        registrar_actividad(
+            database,
+            tipo_accion="DESPLIEGUE_FALLIDO",
+            modulo="DESPLIEGUE",
+            usuario_id=None,
+            usuario_email="sistema",
+            sitio_id=order.sitio_id,
+            recurso_id=order.orden_id,
+            recurso_nombre=f"Despliegue rev. {order.revision_sitio}",
+            metadatos={"revision_sitio": order.revision_sitio, "estado": "FALLIDO", "error": order.ultimo_error},
+            estado_resultado="ERROR",
+        )
     check_and_deploy_latest_pending_construction(database, sitio_id=order.sitio_id)
     database.commit()
     return OrdenDespliegueResponse.model_validate(order)

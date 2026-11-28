@@ -214,6 +214,31 @@ def register_construction_result_endpoint(
     )
     complete_callback_delivery(database, tipo="CONSTRUIR", referencia_id=solicitud_id)
     if construction.estado == "GENERADA":
+        registrar_actividad(
+            database,
+            tipo_accion="CONSTRUCCION_COMPLETADA",
+            modulo="DESPLIEGUE",
+            usuario_id=None,
+            usuario_email="sistema",
+            sitio_id=construction.sitio_id,
+            recurso_id=construction.solicitud_id,
+            recurso_nombre=f"Compilación rev. {construction.revision_sitio}",
+            metadatos={"revision_sitio": construction.revision_sitio, "estado": "GENERADA"},
+            estado_resultado="EXITO",
+        )
         schedule_automatic_deployment(database, solicitud_id=construction.solicitud_id)
+    elif construction.estado == "FALLIDA":
+        registrar_actividad(
+            database,
+            tipo_accion="CONSTRUCCION_FALLIDA",
+            modulo="DESPLIEGUE",
+            usuario_id=None,
+            usuario_email="sistema",
+            sitio_id=construction.sitio_id,
+            recurso_id=construction.solicitud_id,
+            recurso_nombre=f"Compilación rev. {construction.revision_sitio}",
+            metadatos={"revision_sitio": construction.revision_sitio, "estado": "FALLIDA", "error": construction.ultimo_error},
+            estado_resultado="ERROR",
+        )
     database.commit()
     return SolicitudConstruccionResponse.model_validate(construction)

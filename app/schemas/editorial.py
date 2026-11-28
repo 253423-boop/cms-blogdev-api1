@@ -65,6 +65,7 @@ class PublicacionResponse(_ResponseSchema):
     titulo: str | None
     slug: str | None
     contenido: str | None
+    imagen_portada: str | None = None
     estado: str
     categoria_id: UUID | None
     plantilla_id: UUID
@@ -82,6 +83,7 @@ class PublicacionCreateRequest(_Schema):
     titulo: str | None = None
     slug: str | None = None
     contenido: str | None = None
+    imagen_portada: str | None = None
     categoria_id: UUID | None = None
 
 
@@ -90,6 +92,7 @@ class PublicacionUpdateRequest(_Schema):
     titulo: str | None = None
     slug: str | None = None
     contenido: str | None = None
+    imagen_portada: str | None = None
     categoria_id: UUID | None = None
 
 

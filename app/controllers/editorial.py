@@ -402,6 +402,7 @@ def update_publication_endpoint(
         titulo=payload.titulo if "titulo" in fields else UNSET,
         slug=payload.slug if "slug" in fields else UNSET,
         contenido=payload.contenido if "contenido" in fields else UNSET,
+        imagen_portada=payload.imagen_portada if "imagen_portada" in fields else UNSET,
         categoria_id=payload.categoria_id if "categoria_id" in fields else UNSET,
     )
     construction_id: UUID | None = None

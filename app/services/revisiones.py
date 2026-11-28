@@ -109,6 +109,7 @@ def build_public_snapshot(session: Session, site: Sitio) -> dict[str, object]:
                 "titulo": publication.titulo,
                 "slug": publication.slug,
                 "contenido": publication.contenido,
+                "imagen_portada": publication.imagen_portada,
                 "fecha_publicacion": (publication.creada_en or publication.actualizada_en).isoformat(),
                 "categoria": {
                     "nombre": publication.categoria.nombre,
