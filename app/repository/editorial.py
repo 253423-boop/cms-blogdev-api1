@@ -20,8 +20,11 @@ def get_site(session: Session, sitio_id: UUID) -> Sitio | None:
     return session.get(Sitio, sitio_id)
 
 
-def list_sites(session: Session) -> list[Sitio]:
-    return list(session.scalars(select(Sitio).order_by(Sitio.slug)))
+def list_sites(session: Session, *, solo_activos: bool = True) -> list[Sitio]:
+    query = select(Sitio)
+    if solo_activos:
+        query = query.where(Sitio.activo.is_(True))
+    return list(session.scalars(query.order_by(Sitio.slug)))
 
 
 def lock_site(session: Session, sitio_id: UUID) -> Sitio | None:

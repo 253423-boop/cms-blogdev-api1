@@ -12,7 +12,9 @@ from app.models import EntregaPendiente
 from app.repository import outbox as outbox_repository
 from app.services.construcciones import register_construction_result, validate_construction_result_correlation
 from app.services.despliegues import (
+    check_and_deploy_latest_pending_construction,
     register_deployment_result,
+    schedule_automatic_deployment,
     validate_deployment_result_correlation,
 )
 
@@ -444,6 +446,8 @@ def apply_claimed_reconciliation(
                 sitio_id=getattr(status, "sitio_id"),
                 revision_sitio=getattr(status, "revision_sitio"),
             )
+            if estado == "GENERADA":
+                schedule_automatic_deployment(session, solicitud_id=request.solicitud_id)
         else:
             raise OutboxOperationStateError("El estado de construccion de API 2 es invalido.")
     else:
@@ -479,6 +483,7 @@ def apply_claimed_reconciliation(
                 artefacto_id=getattr(status, "artefacto_id"),
                 destino_activado=getattr(status, "destino_activado"),
             )
+            check_and_deploy_latest_pending_construction(session, sitio_id=order.sitio_id)
         else:
             raise OutboxOperationStateError("El estado de despliegue de API 2 es invalido.")
     delivery.estado_entrega = "ENTREGADA"

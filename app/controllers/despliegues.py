@@ -8,8 +8,14 @@ from app.controllers.dependencies import DatabaseSession, require_admin_session,
 from app.models import OrdenDespliegue
 from app.schemas.despliegues import AutorizacionDespliegueResponse, OrdenDespliegueCreateRequest, OrdenDespliegueResponse, ResultadoDespliegueRequest
 from app.schemas.errors import RestErrorResponse
+from app.services.actividad import registrar_actividad
 from app.services.auth import AuthenticatedSession
-from app.services.despliegues import get_deployment_authorization, register_deployment_result, request_deployment
+from app.services.despliegues import (
+    check_and_deploy_latest_pending_construction,
+    get_deployment_authorization,
+    register_deployment_result,
+    request_deployment,
+)
 from app.services.outbox import complete_callback_delivery
 from app.services.errors import InvalidStateError, NotFoundError
 
@@ -37,6 +43,18 @@ def create_deployment_endpoint(
         order, created = request_deployment(database, sitio_id=sitio_id, solicitud_id=payload.solicitud_id, revision_sitio=payload.revision_sitio, autorizada_por=authenticated.usuario.usuario_id, clave_idempotencia=UUID(idempotency_key))
     except InvalidStateError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"codigo": "ESTADO_INVALIDO", "mensaje": str(error)}) from error
+    if created:
+        registrar_actividad(
+            database,
+            tipo_accion="DESPLIEGUE_SOLICITADO",
+            modulo="DESPLIEGUE",
+            usuario_id=authenticated.usuario.usuario_id,
+            usuario_email=authenticated.usuario.email,
+            sitio_id=sitio_id,
+            recurso_id=order.orden_id,
+            recurso_nombre=f"Despliegue rev. {order.revision_sitio}",
+            metadatos={"revision_sitio": order.revision_sitio, "solicitud_id": str(order.solicitud_id), "estado": order.estado},
+        )
     database.commit()
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -72,5 +90,6 @@ def deployment_result_endpoint(orden_id: UUID, payload: ResultadoDespliegueReque
         destino_activado=str(payload.destino_activado) if payload.destino_activado is not None else None,
     )
     complete_callback_delivery(database, tipo="DESPLEGAR", referencia_id=orden_id)
+    check_and_deploy_latest_pending_construction(database, sitio_id=order.sitio_id)
     database.commit()
     return OrdenDespliegueResponse.model_validate(order)

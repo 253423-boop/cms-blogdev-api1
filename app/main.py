@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.routing import Host
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.controllers.actividad import router as actividad_router
 from app.controllers.auth import router as auth_router
 from app.controllers.construcciones import router as construcciones_router
 from app.controllers.despliegues import router as despliegues_router
@@ -255,6 +256,7 @@ def create_app() -> FastAPI:
     application.include_router(editorial_router)
     application.include_router(construcciones_router)
     application.include_router(despliegues_router)
+    application.include_router(actividad_router)
     if settings.preview_origin is not None:
         preview_host = urlsplit(settings.preview_origin).netloc
         application.router.routes.insert(0, Host(preview_host, app=create_preview_app()))

@@ -20,6 +20,7 @@ class SitioResponse(_ResponseSchema):
     url_publica: str | None
     editorial_habilitado: bool
     revision_actual: int
+    activo: bool = True
 
 
 class SitioListResponse(_Schema):
@@ -99,6 +100,7 @@ class RevisionEsperadaRequest(_Schema):
 class PublicacionMutationResponse(_Schema):
     publicacion: PublicacionResponse
     revision_sitio: int
+    solicitud_construccion_id: UUID | None = None
 
 
 class PlantillaResponse(_ResponseSchema):

@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.database import get_engine
 from app.core.security import CSRF_HEADER_NAME
 from app.main import app
-from app.models import EntregaPendiente, RevisionSitio, Sesion, Sitio, SolicitudConstruccion, Usuario
+from app.models import EntregaPendiente, OrdenDespliegue, RevisionSitio, Sesion, Sitio, SolicitudConstruccion, Usuario
 from app.services.construcciones import register_construction_result
 from app.services.errors import ConstructionResultConflictError
 
@@ -67,6 +67,9 @@ def construction_factory():
     yield create
 
     with get_engine().begin() as connection:
+        order_ids = select(OrdenDespliegue.orden_id).where(OrdenDespliegue.sitio_id.in_(site_ids))
+        connection.execute(delete(EntregaPendiente).where(EntregaPendiente.referencia_id.in_(order_ids)))
+        connection.execute(delete(OrdenDespliegue).where(OrdenDespliegue.sitio_id.in_(site_ids)))
         request_ids = select(SolicitudConstruccion.solicitud_id).where(SolicitudConstruccion.sitio_id.in_(site_ids))
         connection.execute(delete(EntregaPendiente).where(EntregaPendiente.referencia_id.in_(request_ids)))
         connection.execute(delete(SolicitudConstruccion).where(SolicitudConstruccion.sitio_id.in_(site_ids)))

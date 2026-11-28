@@ -96,6 +96,12 @@ def editorial_factory():
     yield create_user, create_site, ensure_template
 
     with get_engine().begin() as connection:
+        order_ids = select(OrdenDespliegue.orden_id).where(OrdenDespliegue.sitio_id.in_(site_ids))
+        connection.execute(delete(EntregaPendiente).where(EntregaPendiente.referencia_id.in_(order_ids)))
+        connection.execute(delete(OrdenDespliegue).where(OrdenDespliegue.sitio_id.in_(site_ids)))
+        request_ids = select(SolicitudConstruccion.solicitud_id).where(SolicitudConstruccion.sitio_id.in_(site_ids))
+        connection.execute(delete(EntregaPendiente).where(EntregaPendiente.referencia_id.in_(request_ids)))
+        connection.execute(delete(SolicitudConstruccion).where(SolicitudConstruccion.sitio_id.in_(site_ids)))
         connection.execute(delete(Sesion).where(Sesion.usuario_id.in_(user_ids)))
         connection.execute(delete(RevisionSitio).where(RevisionSitio.sitio_id.in_(site_ids)))
         connection.execute(delete(Publicacion).where(Publicacion.sitio_id.in_(site_ids)))

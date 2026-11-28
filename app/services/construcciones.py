@@ -1,11 +1,12 @@
 import hashlib
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import rfc8785
 from sqlalchemy.orm import Session
 
 from app.models import EntregaPendiente, SolicitudConstruccion
 from app.repository import construcciones as construction_repository
+from app.services.actividad import registrar_actividad
 from app.services.errors import ConstructionResultConflictError, ConflictError, InvalidStateError, NotFoundError
 
 
@@ -115,3 +116,39 @@ def validate_construction_result_correlation(
         raise ConstructionResultConflictError("El resultado de construccion no corresponde a la solicitud.")
     if revision_sitio is not None and revision_sitio != request.revision_sitio:
         raise ConstructionResultConflictError("El resultado de construccion no corresponde a la solicitud.")
+
+
+def schedule_automatic_construction(
+    session: Session,
+    *,
+    sitio_id: UUID,
+    revision_sitio: int,
+    solicitada_por: UUID,
+) -> tuple[SolicitudConstruccion, bool]:
+    """Schedule an automatic Astro SSG construction for a public revision using a deterministic idempotency key."""
+    clave_idempotencia = uuid5(sitio_id, f"auto-build-rev-{revision_sitio}")
+    construction, created = request_construction(
+        session,
+        sitio_id=sitio_id,
+        revision_sitio=revision_sitio,
+        solicitada_por=solicitada_por,
+        clave_idempotencia=clave_idempotencia,
+    )
+    if created:
+        registrar_actividad(
+            session,
+            tipo_accion="CONSTRUCCION_SOLICITADA",
+            modulo="DESPLIEGUE",
+            usuario_id=solicitada_por,
+            usuario_email=None,
+            sitio_id=sitio_id,
+            recurso_id=construction.solicitud_id,
+            recurso_nombre=f"Compilación rev. {construction.revision_sitio}",
+            metadatos={
+                "revision_sitio": construction.revision_sitio,
+                "estado": construction.estado,
+                "automatico": True,
+            },
+        )
+    return construction, created
+

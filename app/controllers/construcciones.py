@@ -23,8 +23,10 @@ from app.schemas.construcciones import (
 )
 from app.schemas.metricas import ResolverUrlsRequest, ResolverUrlsResponse
 from app.schemas.errors import RestErrorResponse
+from app.services.actividad import registrar_actividad
 from app.services.auth import AuthenticatedSession
 from app.services.construcciones import register_construction_result, request_construction
+from app.services.despliegues import schedule_automatic_deployment
 from app.services.outbox import complete_callback_delivery
 from app.services.errors import InvalidStateError, NotFoundError, ValidationError
 from app.models import SolicitudConstruccion
@@ -85,6 +87,18 @@ def create_construction_endpoint(
         solicitada_por=authenticated.usuario.usuario_id,
         clave_idempotencia=UUID(idempotency_key),
     )
+    if created:
+        registrar_actividad(
+            database,
+            tipo_accion="CONSTRUCCION_SOLICITADA",
+            modulo="DESPLIEGUE",
+            usuario_id=authenticated.usuario.usuario_id,
+            usuario_email=authenticated.usuario.email,
+            sitio_id=sitio_id,
+            recurso_id=construction.solicitud_id,
+            recurso_nombre=f"Compilación rev. {construction.revision_sitio}",
+            metadatos={"revision_sitio": construction.revision_sitio, "estado": construction.estado},
+        )
     database.commit()
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -199,5 +213,7 @@ def register_construction_result_endpoint(
         revision_sitio=payload.revision_sitio,
     )
     complete_callback_delivery(database, tipo="CONSTRUIR", referencia_id=solicitud_id)
+    if construction.estado == "GENERADA":
+        schedule_automatic_deployment(database, solicitud_id=construction.solicitud_id)
     database.commit()
     return SolicitudConstruccionResponse.model_validate(construction)

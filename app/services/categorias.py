@@ -238,7 +238,7 @@ def update_editorial_category(
     nombre: str | object = UNSET,
     slug: str | object = UNSET,
     descripcion: str | None | object = UNSET,
-) -> tuple[Categoria, int]:
+) -> tuple[Categoria, int, bool]:
     """Update a category under its site lock and snapshot only public changes."""
     category = get_category(session, categoria_id)
     with session.begin_nested():
@@ -271,7 +271,7 @@ def update_editorial_category(
             or next_description != locked_category.descripcion
         )
         if not changed:
-            return locked_category, site.revision_actual
+            return locked_category, site.revision_actual, False
 
         has_publication = editorial.category_has_publication(
             session, locked_category.categoria_id, published_only=True
@@ -294,6 +294,6 @@ def update_editorial_category(
         locked_category.revision_categoria += 1
         editorial.flush(session)
         if not has_publication:
-            return locked_category, site.revision_actual
+            return locked_category, site.revision_actual, False
         revision = create_public_revision(session, site, motivo="categoria_actualizada")
-    return locked_category, revision.revision_sitio
+    return locked_category, revision.revision_sitio, True

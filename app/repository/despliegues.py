@@ -55,3 +55,29 @@ def lock_order(session: Session, orden_id: UUID) -> OrdenDespliegue | None:
 
 def lock_order_site(session: Session, sitio_id: UUID) -> Sitio | None:
     return session.scalar(select(Sitio).where(Sitio.sitio_id == sitio_id).with_for_update())
+
+
+def get_latest_generated_construction(
+    session: Session, *, sitio_id: UUID, revision_sitio: int
+) -> SolicitudConstruccion | None:
+    return session.scalar(
+        select(SolicitudConstruccion)
+        .where(
+            SolicitudConstruccion.sitio_id == sitio_id,
+            SolicitudConstruccion.revision_sitio == revision_sitio,
+            SolicitudConstruccion.estado == "GENERADA",
+        )
+        .order_by(SolicitudConstruccion.creada_en.desc())
+    )
+
+
+def has_deployment_for_construction(session: Session, solicitud_id: UUID) -> bool:
+    return (
+        session.scalar(
+            select(OrdenDespliegue.orden_id).where(
+                OrdenDespliegue.solicitud_id == solicitud_id
+            )
+        )
+        is not None
+    )
+

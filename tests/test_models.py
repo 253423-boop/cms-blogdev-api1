@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import Base, get_engine
 from app.models import (
+    Actividad,
     Categoria,
     EntregaPendiente,
     OrdenDespliegue,
@@ -21,6 +22,7 @@ from app.models import (
 
 
 EXPECTED_TABLES = {
+    "actividades",
     "usuarios",
     "sesiones",
     "sitios",
@@ -96,11 +98,11 @@ def create_required_graph(session: Session) -> dict[str, object]:
     }
 
 
-def test_metadata_registers_the_ten_cms_tables() -> None:
+def test_metadata_registers_the_cms_tables() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
 
 
-def test_database_schema_has_exactly_the_ten_business_tables() -> None:
+def test_database_schema_has_business_tables() -> None:
     inspector = inspect(get_engine())
 
     assert set(inspector.get_table_names(schema="public")) - {"alembic_version"} == EXPECTED_TABLES

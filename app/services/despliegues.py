@@ -1,12 +1,14 @@
 import hashlib
+import logging
 import re
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import rfc8785
 from sqlalchemy.orm import Session
 
 from app.models import EntregaPendiente, OrdenDespliegue, Sitio, SolicitudConstruccion
 from app.repository import despliegues as deployment_repository
+from app.services.actividad import registrar_actividad
 from app.services.errors import (
     ConflictError,
     DeploymentInProgressError,
@@ -15,6 +17,8 @@ from app.services.errors import (
     NotFoundError,
     StaleRevisionError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def deployment_request_fingerprint(*, solicitud_id: UUID, revision_sitio: int) -> str:
@@ -205,3 +209,108 @@ def validate_deployment_destination(site: Sitio | None, *, destino_activado: str
         and destino_activado.rstrip("/") != site.url_publica.rstrip("/")
     ):
         raise DeploymentResultConflictError("El destino activado no corresponde al sitio.")
+
+
+def schedule_automatic_deployment(
+    session: Session,
+    *,
+    solicitud_id: UUID,
+) -> tuple[OrdenDespliegue | None, bool]:
+    """Schedule an automatic Vercel deployment when a construction reaches GENERADA."""
+    construction = deployment_repository.get_construction(session, solicitud_id)
+    if construction is None:
+        logger.warning("Despliegue automatico ignorado: la construccion %s no existe", solicitud_id)
+        return None, False
+    if construction.estado != "GENERADA":
+        logger.info(
+            "Despliegue automatico omitido: la construccion %s esta en estado %s (no GENERADA)",
+            solicitud_id,
+            construction.estado,
+        )
+        return None, False
+
+    site = deployment_repository.lock_site(session, construction.sitio_id)
+    if site is None:
+        logger.warning("Despliegue automatico ignorado: el sitio %s no existe", construction.sitio_id)
+        return None, False
+
+    # Requisito 8: Evitar despliegues obsoletos o superados por una revision mas nueva
+    if site.revision_actual != construction.revision_sitio:
+        logger.info(
+            "Despliegue automatico omitido: la revision %s de la construccion %s fue superada por la revision actual %s",
+            construction.revision_sitio,
+            solicitud_id,
+            site.revision_actual,
+        )
+        return None, False
+
+    # Verificar si ya existe despliegue en curso para este sitio
+    if site.despliegue_bloqueado_por is not None or deployment_repository.has_active_order(session, site.sitio_id):
+        logger.info(
+            "Despliegue automatico pospuesto: sitio %s tiene un despliegue en curso (bloqueado por %s)",
+            site.sitio_id,
+            site.despliegue_bloqueado_por,
+        )
+        return None, False
+
+    clave_idempotencia = uuid5(construction.solicitud_id, f"auto-deploy-{construction.solicitud_id}")
+    try:
+        order, created = request_deployment(
+            session,
+            sitio_id=construction.sitio_id,
+            solicitud_id=construction.solicitud_id,
+            revision_sitio=construction.revision_sitio,
+            autorizada_por=construction.solicitada_por,
+            clave_idempotencia=clave_idempotencia,
+        )
+    except (DeploymentInProgressError, StaleRevisionError) as exc:
+        logger.info(
+            "Despliegue automatico no iniciado para la construccion %s: %s",
+            solicitud_id,
+            exc,
+        )
+        return None, False
+
+    if created:
+        registrar_actividad(
+            session,
+            tipo_accion="DESPLIEGUE_SOLICITADO",
+            modulo="DESPLIEGUE",
+            usuario_id=construction.solicitada_por,
+            usuario_email=None,
+            sitio_id=construction.sitio_id,
+            recurso_id=order.orden_id,
+            recurso_nombre=f"Despliegue rev. {order.revision_sitio}",
+            metadatos={
+                "revision_sitio": order.revision_sitio,
+                "solicitud_id": str(order.solicitud_id),
+                "estado": order.estado,
+                "automatico": True,
+            },
+        )
+    return order, created
+
+
+def check_and_deploy_latest_pending_construction(
+    session: Session,
+    *,
+    sitio_id: UUID,
+) -> tuple[OrdenDespliegue | None, bool]:
+    """Check if the latest public revision has a generated construction waiting to be deployed."""
+    site = deployment_repository.get_site(session, sitio_id)
+    if site is None or site.despliegue_bloqueado_por is not None:
+        return None, False
+    if deployment_repository.has_active_order(session, sitio_id):
+        return None, False
+
+    construction = deployment_repository.get_latest_generated_construction(
+        session, sitio_id=sitio_id, revision_sitio=site.revision_actual
+    )
+    if construction is None:
+        return None, False
+
+    if deployment_repository.has_deployment_for_construction(session, construction.solicitud_id):
+        return None, False
+
+    return schedule_automatic_deployment(session, solicitud_id=construction.solicitud_id)
+

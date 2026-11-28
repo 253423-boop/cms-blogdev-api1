@@ -18,12 +18,14 @@ def test_openapi_documents_existing_cookie_bearer_and_browser_requirements() -> 
     mutation = schema["paths"]["/publicaciones"]["post"]
     internal = schema["paths"]["/sitios/{sitio_id}/revisiones/{revision}/exportacion"]["get"]
     health = schema["paths"]["/health"]["get"]
+    actividad = schema["paths"]["/actividad"]["get"]
 
     assert administrative["security"] == [{"AdminSessionCookie": []}]
     assert mutation["security"] == [{"AdminSessionCookie": []}]
+    assert actividad["security"] == [{"AdminSessionCookie": []}]
     parameters = {item["name"]: item for item in mutation["parameters"]}
     assert parameters[CSRF_HEADER_NAME]["in"] == "header"
     assert parameters["Origin"]["in"] == "header"
     assert internal["security"] == [{"API2ServiceBearer": []}]
     assert "security" not in health
-    assert sum(len(item) for item in schema["paths"].values()) == 33
+    assert sum(len(item) for item in schema["paths"].values()) == 34

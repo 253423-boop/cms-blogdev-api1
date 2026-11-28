@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import HTMLResponse
 
 from app.controllers.dependencies import DatabaseSession, require_admin_session, require_allowed_origin, require_csrf
+from app.services.actividad import registrar_actividad
+from app.services.auth import AuthenticatedSession
 from app.schemas.editorial import (
     CategoriaCreateRequest,
     CategoriaListResponse,
@@ -34,6 +36,7 @@ from app.services.categorias import (
     list_categories,
     update_editorial_category,
 )
+from app.services.construcciones import schedule_automatic_construction
 from app.services.plantillas import get_standard_template, update_standard_template
 from app.services.publicaciones import (
     archive_published,
@@ -222,9 +225,20 @@ def get_category_endpoint(
 def create_category_endpoint(
     payload: CategoriaCreateRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> CategoriaResponse:
     category = create_category(database, **payload.model_dump())
+    registrar_actividad(
+        database,
+        tipo_accion="CATEGORIA_CREADA",
+        modulo="CATEGORIAS",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=category.sitio_id,
+        recurso_id=category.categoria_id,
+        recurso_nombre=category.nombre,
+        metadatos={"slug": category.slug},
+    )
     database.commit()
     return CategoriaResponse.model_validate(category)
 
@@ -238,16 +252,34 @@ def update_category_endpoint(
     id: UUID,
     payload: CategoriaUpdateRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> CategoriaMutationResponse:
     fields = payload.model_fields_set
-    category, revision_sitio = update_editorial_category(
+    category, revision_sitio, nueva_revision = update_editorial_category(
         database,
         categoria_id=id,
         revision_esperada=payload.revision_esperada,
         nombre=payload.nombre if "nombre" in fields else UNSET,
         slug=payload.slug if "slug" in fields else UNSET,
         descripcion=payload.descripcion if "descripcion" in fields else UNSET,
+    )
+    if nueva_revision:
+        schedule_automatic_construction(
+            database,
+            sitio_id=category.sitio_id,
+            revision_sitio=revision_sitio,
+            solicitada_por=authenticated.usuario.usuario_id,
+        )
+    registrar_actividad(
+        database,
+        tipo_accion="CATEGORIA_ACTUALIZADA",
+        modulo="CATEGORIAS",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=category.sitio_id,
+        recurso_id=category.categoria_id,
+        recurso_nombre=category.nombre,
+        metadatos={"revision_sitio": revision_sitio, "campos": list(fields)},
     )
     database.commit()
     return CategoriaMutationResponse(
@@ -260,9 +292,22 @@ def delete_category_endpoint(
     id: UUID,
     revision_esperada: int,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> Response:
+    category = get_category(database, id)
+    sitio_id = category.sitio_id
+    nombre_categoria = category.nombre
     delete_category(database, categoria_id=id, revision_esperada=revision_esperada)
+    registrar_actividad(
+        database,
+        tipo_accion="CATEGORIA_ELIMINADA",
+        modulo="CATEGORIAS",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=sitio_id,
+        recurso_id=id,
+        recurso_nombre=nombre_categoria,
+    )
     database.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -320,9 +365,20 @@ def preview_publication_endpoint(
 def create_publication_endpoint(
     payload: PublicacionCreateRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> PublicacionResponse:
     publication = create_draft(database, **payload.model_dump())
+    registrar_actividad(
+        database,
+        tipo_accion="BORRADOR_CREADO",
+        modulo="BORRADORES",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=publication.sitio_id,
+        recurso_id=publication.publicacion_id,
+        recurso_nombre=publication.titulo or "Sin título",
+        metadatos={"slug": publication.slug, "estado": publication.estado},
+    )
     database.commit()
     return PublicacionResponse.model_validate(publication)
 
@@ -336,7 +392,7 @@ def update_publication_endpoint(
     id: UUID,
     payload: PublicacionUpdateRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> PublicacionMutationResponse:
     fields = payload.model_fields_set
     publication, revision_sitio = update_publication(
@@ -348,9 +404,38 @@ def update_publication_endpoint(
         contenido=payload.contenido if "contenido" in fields else UNSET,
         categoria_id=payload.categoria_id if "categoria_id" in fields else UNSET,
     )
+    construction_id: UUID | None = None
+    if publication.estado == "PUBLICADA":
+        construction, _ = schedule_automatic_construction(
+            database,
+            sitio_id=publication.sitio_id,
+            revision_sitio=revision_sitio,
+            solicitada_por=authenticated.usuario.usuario_id,
+        )
+        construction_id = construction.solicitud_id
+
+    tipo_accion = "BORRADOR_ACTUALIZADO" if publication.estado == "BORRADOR" else "PUBLICACION_ACTUALIZADA"
+    modulo = "BORRADORES" if publication.estado == "BORRADOR" else "PUBLICACIONES"
+    metadatos = {"revision_sitio": revision_sitio, "campos": list(fields)}
+    if construction_id is not None:
+        metadatos["solicitud_construccion_id"] = str(construction_id)
+
+    registrar_actividad(
+        database,
+        tipo_accion=tipo_accion,
+        modulo=modulo,
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=publication.sitio_id,
+        recurso_id=publication.publicacion_id,
+        recurso_nombre=publication.titulo or "Sin título",
+        metadatos=metadatos,
+    )
     database.commit()
     return PublicacionMutationResponse(
-        publicacion=PublicacionResponse.model_validate(publication), revision_sitio=revision_sitio
+        publicacion=PublicacionResponse.model_validate(publication),
+        revision_sitio=revision_sitio,
+        solicitud_construccion_id=construction_id,
     )
 
 
@@ -363,14 +448,37 @@ def publish_publication_endpoint(
     id: UUID,
     payload: RevisionEsperadaRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> PublicacionMutationResponse:
     publication, revision_sitio = publish_draft(
         database, publicacion_id=id, revision_esperada=payload.revision_esperada
     )
+    construction, _ = schedule_automatic_construction(
+        database,
+        sitio_id=publication.sitio_id,
+        revision_sitio=revision_sitio,
+        solicitada_por=authenticated.usuario.usuario_id,
+    )
+    registrar_actividad(
+        database,
+        tipo_accion="PUBLICACION_PUBLICADA",
+        modulo="PUBLICACIONES",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=publication.sitio_id,
+        recurso_id=publication.publicacion_id,
+        recurso_nombre=publication.titulo or "Sin título",
+        metadatos={
+            "revision_sitio": revision_sitio,
+            "slug": publication.slug,
+            "solicitud_construccion_id": str(construction.solicitud_id),
+        },
+    )
     database.commit()
     return PublicacionMutationResponse(
-        publicacion=PublicacionResponse.model_validate(publication), revision_sitio=revision_sitio
+        publicacion=PublicacionResponse.model_validate(publication),
+        revision_sitio=revision_sitio,
+        solicitud_construccion_id=construction.solicitud_id,
     )
 
 
@@ -383,14 +491,36 @@ def archive_publication_endpoint(
     id: UUID,
     payload: RevisionEsperadaRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> PublicacionMutationResponse:
     publication, revision_sitio = archive_published(
         database, publicacion_id=id, revision_esperada=payload.revision_esperada
     )
+    construction, _ = schedule_automatic_construction(
+        database,
+        sitio_id=publication.sitio_id,
+        revision_sitio=revision_sitio,
+        solicitada_por=authenticated.usuario.usuario_id,
+    )
+    registrar_actividad(
+        database,
+        tipo_accion="PUBLICACION_ARCHIVADA",
+        modulo="PUBLICACIONES",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=publication.sitio_id,
+        recurso_id=publication.publicacion_id,
+        recurso_nombre=publication.titulo or "Sin título",
+        metadatos={
+            "revision_sitio": revision_sitio,
+            "solicitud_construccion_id": str(construction.solicitud_id),
+        },
+    )
     database.commit()
     return PublicacionMutationResponse(
-        publicacion=PublicacionResponse.model_validate(publication), revision_sitio=revision_sitio
+        publicacion=PublicacionResponse.model_validate(publication),
+        revision_sitio=revision_sitio,
+        solicitud_construccion_id=construction.solicitud_id,
     )
 
 
@@ -410,12 +540,30 @@ def get_standard_template_endpoint(
 def update_standard_template_endpoint(
     payload: PlantillaUpdateRequest,
     database: DatabaseSession,
-    _: object = Depends(require_csrf),
+    authenticated: AuthenticatedSession = Depends(require_csrf),
 ) -> PlantillaMutationResponse:
     template, revisions = update_standard_template(
         database,
         revision_esperada=payload.revision_esperada,
         estructura=payload.estructura.model_dump(),
+    )
+    for revision in revisions:
+        schedule_automatic_construction(
+            database,
+            sitio_id=revision.sitio_id,
+            revision_sitio=revision.revision_sitio,
+            solicitada_por=authenticated.usuario.usuario_id,
+        )
+    registrar_actividad(
+        database,
+        tipo_accion="PLANTILLA_ACTUALIZADA",
+        modulo="PLANTILLA",
+        usuario_id=authenticated.usuario.usuario_id,
+        usuario_email=authenticated.usuario.email,
+        sitio_id=None,
+        recurso_id=template.plantilla_id,
+        recurso_nombre=template.nombre,
+        metadatos={"revisiones_sitio_afectadas": [r.revision_sitio for r in revisions]},
     )
     database.commit()
     return PlantillaMutationResponse(

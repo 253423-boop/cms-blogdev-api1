@@ -12,8 +12,8 @@ from app.repository import editorial as editorial_repository
 from app.services.errors import NotFoundError
 
 
-def list_sites(session: Session) -> list[Sitio]:
-    return editorial_repository.list_sites(session)
+def list_sites(session: Session, *, solo_activos: bool = True) -> list[Sitio]:
+    return editorial_repository.list_sites(session, solo_activos=solo_activos)
 
 
 def get_site(session: Session, sitio_id: UUID) -> Sitio:

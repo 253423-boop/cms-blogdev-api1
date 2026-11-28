@@ -20,6 +20,9 @@ class Sitio(Base):
     nombre: Mapped[str] = mapped_column(Text, nullable=False)
     url_publica: Mapped[str | None] = mapped_column(Text)
     editorial_habilitado: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    activo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
     revision_actual: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )

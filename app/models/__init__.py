@@ -1,5 +1,6 @@
 """SQLAlchemy models for the CMS BlogDev persistence layer."""
 
+from app.models.actividad import Actividad
 from app.models.categoria import Categoria
 from app.models.entrega_pendiente import EntregaPendiente
 from app.models.orden_despliegue import OrdenDespliegue
@@ -12,6 +13,7 @@ from app.models.solicitud_construccion import SolicitudConstruccion
 from app.models.usuario import Usuario
 
 __all__ = [
+    "Actividad",
     "Categoria",
     "EntregaPendiente",
     "OrdenDespliegue",
